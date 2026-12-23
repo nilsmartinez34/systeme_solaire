@@ -1,0 +1,1405 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Système Solaire - Simulation Orbitalo-Realiste</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700&family=Roboto:wght@300;400;500&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Roboto', sans-serif;
+            background: #000000;
+            color: #ffffff;
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .ui-interactive {
+            pointer-events: auto;
+        }
+
+        #labels-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 5;
+            pointer-events: none;
+        }
+
+        .planet-label {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            color: #cbd5e1;
+            font-size: 11px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            text-shadow: 0 0 6px rgba(0, 0, 0, 0.95);
+            cursor: pointer;
+            pointer-events: auto;
+            padding: 2px 6px;
+            white-space: nowrap;
+        }
+
+        .planet-label:hover {
+            color: #38bdf8;
+        }
+
+        .glass-panel {
+            background: rgba(10, 10, 20, 0.78);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+        }
+
+        .tab-btn {
+            transition: all 0.2s ease;
+            cursor: pointer;
+        }
+
+        .tab-btn.active {
+            background: rgba(56, 189, 248, 0.2);
+            color: #38bdf8;
+            border-bottom: 2px solid #38bdf8;
+        }
+
+        .planet-info {
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+
+        .mission-card {
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .mission-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 0 20px rgba(56, 189, 248, 0.4);
+        }
+
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000000;
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.8s ease;
+        }
+
+        .hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .scan-line {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: linear-gradient(transparent, #38bdf8, transparent);
+            z-index: 999;
+            pointer-events: none;
+            opacity: 0.25;
+            animation: scan 4s linear infinite;
+        }
+
+        @keyframes scan {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(100vh); }
+        }
+
+        .neon-text {
+            text-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+        }
+
+        input[type="range"] {
+            accent-color: #38bdf8;
+        }
+
+        input[type="checkbox"] {
+            accent-color: #38bdf8;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Loading Overlay -->
+    <div id="loading" class="loading-overlay">
+        <div class="text-4xl font-orbitron font-bold text-cyan-400 neon-text mb-4" style="font-family:'Orbitron',sans-serif;">INITIALISATION</div>
+        <div class="w-64 h-1 bg-gray-800 rounded overflow-hidden">
+            <div id="progress-bar" class="h-full bg-cyan-500" style="width: 0%"></div>
+        </div>
+        <div id="progress-text" class="mt-4 text-sm text-gray-400">Chargement des textures...</div>
+    </div>
+
+    <!-- Scan line effect -->
+    <div class="scan-line"></div>
+
+    <!-- 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- Planet labels -->
+    <div id="labels-layer"></div>
+
+    <!-- UI Layer -->
+    <div class="ui-layer">
+        <!-- Header -->
+        <header class="absolute top-0 left-0 w-full p-6 flex justify-between items-start">
+            <div class="glass-panel px-6 py-3 rounded-lg flex items-center gap-3">
+                <div class="w-3 h-3 rounded-full bg-cyan-400 animate-pulse"></div>
+                <h1 class="text-xl tracking-widest text-cyan-300 font-bold" style="font-family:'Orbitron',sans-serif;">SOL<span class="text-white">SYSTEM</span></h1>
+                <span class="text-xs text-gray-500 ml-2">v3.0 • ORBITES RÉELLES</span>
+            </div>
+            <div class="glass-panel px-4 py-3 rounded-lg text-right">
+                <div class="text-xs text-gray-500 uppercase tracking-wider">Date simulée</div>
+                <div id="date-time" class="text-sm text-cyan-300">--</div>
+            </div>
+        </header>
+
+        <!-- Navigation Tabs -->
+        <nav class="absolute top-24 left-1/2 -translate-x-1/2 flex gap-1 ui-interactive">
+            <button class="tab-btn active px-6 py-3 rounded-t-lg text-sm font-bold text-cyan-400" data-tab="solar" style="font-family:'Orbitron',sans-serif;">
+                SYSTÈME SOLAIRE
+            </button>
+            <button class="tab-btn px-6 py-3 rounded-t-lg text-sm font-bold text-gray-400 hover:text-cyan-300" data-tab="missions" style="font-family:'Orbitron',sans-serif;">
+                MISSIONS
+            </button>
+            <button class="tab-btn px-6 py-3 rounded-t-lg text-sm font-bold text-gray-400 hover:text-cyan-300" data-tab="learning" style="font-family:'Orbitron',sans-serif;">
+                APPRENTISSAGE
+            </button>
+            <button class="tab-btn px-6 py-3 rounded-t-lg text-sm font-bold text-gray-400 hover:text-cyan-300" data-tab="game" style="font-family:'Orbitron',sans-serif;">
+                JEU
+            </button>
+        </nav>
+
+        <!-- Tab: Système Solaire -->
+        <div id="tab-solar" class="tab-content absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl ui-interactive">
+            <!-- Planet Info Panel -->
+            <div id="planet-panel" class="glass-panel p-6 rounded-xl absolute right-6 top-24 w-80 transform translate-x-full transition-transform duration-500" style="pointer-events:auto;">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 id="planet-name" class="text-2xl text-cyan-400 font-bold" style="font-family:'Orbitron',sans-serif;">--</h2>
+                    <button onclick="closePlanetPanel()" class="text-gray-400 hover:text-white">&times;</button>
+                </div>
+                <div class="space-y-2 text-sm">
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">Type</span>
+                        <span id="planet-type" class="text-white">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">Diamètre</span>
+                        <span id="planet-size" class="text-white">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">Distance au Soleil</span>
+                        <span id="planet-distance" class="text-white">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">Période orbitale</span>
+                        <span id="planet-orbit" class="text-white">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">Jour sidéral</span>
+                        <span id="planet-rotation" class="text-white">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">Inclinaison axiale</span>
+                        <span id="planet-tilt" class="text-white">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">Températures</span>
+                        <span id="planet-temp" class="text-white">--</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-gray-400">Lunes</span>
+                        <span id="planet-moons" class="text-white">--</span>
+                    </div>
+                </div>
+                <div class="pt-4 mt-4 border-t border-gray-700">
+                    <p class="text-sm text-gray-300 leading-relaxed" id="planet-desc">--</p>
+                </div>
+            </div>
+
+            <!-- Controls hint -->
+            <div class="glass-panel px-4 py-2 rounded-lg absolute bottom-6 left-6 text-xs text-gray-500" style="pointer-events:auto;">
+                Cliquez sur une planète • Molette pour zoomer • Glisser pour tourner<br>
+                <span id="scale-note">Distances compressées (racine carrée) • Tailles exaggerées</span>
+            </div>
+        </div>
+
+        <!-- Time Controls -->
+        <div class="glass-panel px-4 py-3 rounded-lg absolute bottom-6 right-6 w-64 ui-interactive space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="text-xs text-gray-400 uppercase tracking-wider">Temps simulé</span>
+                <button id="btn-play" class="text-xs px-3 py-1 rounded border border-cyan-500 text-cyan-400 hover:bg-cyan-500 hover:text-black transition">Pause</button>
+            </div>
+            <input id="speed-slider" type="range" min="0" max="100" value="25" class="w-full">
+            <div class="text-xs text-gray-400">Vitesse : <span id="speed-value" class="text-cyan-300">10 j/s</span></div>
+            <div class="space-y-1 text-xs text-gray-300">
+                <label class="flex items-center gap-2 cursor-pointer"><input id="toggle-labels" type="checkbox" checked> Labels des planètes</label>
+                <label class="flex items-center gap-2 cursor-pointer"><input id="toggle-orbits" type="checkbox" checked> Traces orbitales</label>
+                <label class="flex items-center gap-2 cursor-pointer"><input id="toggle-real" type="checkbox"> Distances à l'échelle réelle</label>
+            </div>
+        </div>
+
+        <!-- Tab: Missions -->
+        <div id="tab-missions" class="tab-content hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl ui-interactive">
+            <div class="glass-panel p-6 rounded-xl">
+                <h2 class="text-2xl text-cyan-400 mb-6 font-bold" style="font-family:'Orbitron',sans-serif;">MISSIONS SPATIALES</h2>
+                <p class="text-sm text-gray-400 mb-6">Sélectionnez une mission pour lancer une fusée depuis la Terre.</p>
+
+                <div class="grid md:grid-cols-2 gap-4">
+                    <!-- Mission 1: ISS -->
+                    <div class="mission-card glass-panel p-4 rounded-lg border-l-4 border-cyan-500" onclick="startMission('iss')">
+                        <div class="flex items-center gap-3 mb-3">
+                            <div class="w-8 h-8 bg-cyan-500 rounded flex items-center justify-center text-xs font-bold">ISS</div>
+                            <div>
+                                <div class="font-bold text-white">Station Spatiale Internationale</div>
+                                <div class="text-xs text-cyan-400">Orbite basse terrestre • 400 km</div>
+                            </div>
+                        </div>
+                        <div class="text-xs text-gray-400">Docking automatique avec l'ISS. Équipage et ravitaillement.</div>
+                    </div>
+
+                    <!-- Mission 2: Satellite -->
+                    <div class="mission-card glass-panel p-4 rounded-lg border-l-4 border-purple-500" onclick="startMission('satellite')">
+                        <div class="flex items-center gap-3 mb-3">
+                            <div class="w-8 h-8 bg-purple-500 rounded flex items-center justify-center text-xs font-bold">SAT</div>
+                            <div>
+                                <div class="font-bold text-white">Déploiement Satellite</div>
+                                <div class="text-xs text-purple-400">Orbite géostationnaire • 35 786 km</div>
+                            </div>
+                        </div>
+                        <div class="text-xs text-gray-400">Mise en orbite d'un satellite de télécommunications.</div>
+                    </div>
+
+                    <!-- Mission 3: Lune -->
+                    <div class="mission-card glass-panel p-4 rounded-lg border-l-4 border-yellow-500" onclick="startMission('moon')">
+                        <div class="flex items-center gap-3 mb-3">
+                            <div class="w-8 h-8 bg-yellow-500 rounded flex items-center justify-center text-xs font-bold">LUN</div>
+                            <div>
+                                <div class="font-bold text-white">Mission Lunaire</div>
+                                <div class="text-xs text-yellow-400">Surface lunaire • 384 400 km</div>
+                            </div>
+                        </div>
+                        <div class="text-xs text-gray-400">Atterrissage sur la Lune. Exploration de la surface.</div>
+                    </div>
+
+                    <!-- Mission 4: Mars -->
+                    <div class="mission-card glass-panel p-4 rounded-lg border-l-4 border-red-500" onclick="startMission('mars')">
+                        <div class="flex items-center gap-3 mb-3">
+                            <div class="w-8 h-8 bg-red-500 rounded flex items-center justify-center text-xs font-bold">MAR</div>
+                            <div>
+                                <div class="font-bold text-white">Mission Mars</div>
+                                <div class="text-xs text-red-400">Planète rouge • 225 M km</div>
+                            </div>
+                        </div>
+                        <div class="text-xs text-gray-400">Voyage interplanétaire vers Mars. Colonisation future.</div>
+                    </div>
+                </div>
+
+                <!-- Mission Status -->
+                <div id="mission-status" class="mt-6 hidden glass-panel p-4 rounded-lg">
+                    <div class="flex items-center gap-3 mb-2">
+                        <div class="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
+                        <span class="font-bold text-cyan-400" id="mission-title">Mission en cours...</span>
+                    </div>
+                    <div class="w-full bg-gray-800 h-2 rounded overflow-hidden mt-2">
+                        <div id="mission-progress" class="h-full bg-cyan-500" style="width: 0%"></div>
+                    </div>
+                    <p id="mission-log" class="text-xs text-gray-300 mt-2 font-mono">Initialisation...</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab: Apprentissage -->
+        <div id="tab-learning" class="tab-content hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl ui-interactive">
+            <div class="glass-panel p-6 rounded-xl">
+                <h2 class="text-2xl text-cyan-400 mb-6 font-bold" style="font-family:'Orbitron',sans-serif;">APPRENTISSAGE</h2>
+
+                <div class="space-y-6">
+                    <div class="glass-panel p-4 rounded-lg">
+                        <h3 class="font-bold text-cyan-400 mb-2">Les 8 Planètes du Système Solaire</h3>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-sm">
+                                <thead>
+                                    <tr class="border-b border-gray-700">
+                                        <th class="text-left pb-2 text-gray-400">Planète</th>
+                                        <th class="text-left pb-2 text-gray-400">Type</th>
+                                        <th class="text-left pb-2 text-gray-400">Diamètre</th>
+                                        <th class="text-left pb-2 text-gray-400">Distance Soleil</th>
+                                        <th class="text-left pb-2 text-gray-400">Révolution</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="learning-table">
+                                    <!-- Populated by JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="glass-panel p-4 rounded-lg">
+                        <h3 class="font-bold text-cyan-400 mb-2">Quiz Rapide</h3>
+                        <div class="space-y-3" id="quiz-container">
+                            <!-- Quiz generated by JS -->
+                        </div>
+                        <div id="quiz-result" class="mt-3 hidden"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab: Jeu -->
+        <div id="tab-game" class="tab-content hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl ui-interactive">
+            <div class="glass-panel p-6 rounded-xl">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-2xl text-cyan-400 font-bold" style="font-family:'Orbitron',sans-serif;">JEU: DÉFENSE ORBITALE</h2>
+                    <div class="text-right">
+                        <div class="text-xs text-gray-400">SCORE</div>
+                        <div id="game-score" class="text-2xl text-cyan-400 font-bold">0</div>
+                    </div>
+                </div>
+
+                <div class="relative aspect-video bg-black rounded-lg overflow-hidden border border-gray-700">
+                    <canvas id="game-canvas" class="w-full h-full"></canvas>
+                    <div id="game-overlay" class="absolute inset-0 flex flex-col items-center justify-center z-10">
+                        <h1 class="text-4xl text-cyan-400 font-bold mb-2" style="font-family:'Orbitron',sans-serif;">DÉFENSE ORBITALE</h1>
+                        <p class="text-gray-300 mb-6">Protégez la Terre des débris spatiaux !</p>
+                        <button id="game-start" class="glass-panel px-8 py-3 rounded-lg font-bold text-cyan-400 border border-cyan-500 hover:bg-cyan-500 hover:text-black transition">
+                            COMMENCER
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mt-4 text-xs text-gray-500">
+                    Cliquez sur les débris pour les détruire avant qu'ils n'atteignent la Terre.
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <footer class="absolute bottom-1 left-1/2 -translate-x-1/2 text-center">
+            <p class="text-[10px] text-gray-600">Textures : Solar System Scope (CC BY 4.0) • NASA / three.js • Orbites : éléments keplériens JPL (J2000)</p>
+        </footer>
+    </div>
+
+    <script>
+    // ============================================================================
+    // DONNÉES RÉELLES : éléments keplériens J2000 (JPL) + caractéristiques
+    // a : demi-grand axe (UA) • e : excentricité • inc : inclination (deg)
+    // L : longitude moyenne J2000 • longPeri : longitude du périgée
+    // longNode : longitude du nœud ascendant
+    // ============================================================================
+    const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+    const MS_PER_DAY = 86400000;
+    const YEAR_DAYS = 365.256898;
+    const AU_MILLION_KM = 149.5978707;
+    const EARTH_DIAMETER = 12742;
+
+    const planetsData = [
+        {
+            id: 'mercure', name: 'Mercure', type: 'Tellurique',
+            diameter: 4879,
+            a: 0.38709927, e: 0.20563593, inc: 7.00497902,
+            L: 252.25032350, longPeri: 77.45779628, longNode: 48.33076593,
+            tilt: 0.034, rotationDays: 58.646,
+            texture: 'textures/2k_mercury.jpg',
+            temp: '-180 à 430 °C', moons: '0',
+            desc: "La planète la plus proche du Soleil. Surface fortement cratérisée, températures extrêmes, orbite très excentrique."
+        },
+        {
+            id: 'venus', name: 'Vénus', type: 'Tellurique',
+            diameter: 12104,
+            a: 0.72333566, e: 0.00677672, inc: 3.39467605,
+            L: 181.97909950, longPeri: 131.60246718, longNode: 76.67922059,
+            tilt: 177.4, rotationDays: -243.025,
+            texture: 'textures/2k_venus_atmosphere.jpg',
+            temp: '464 °C', moons: '0',
+            desc: "Surnommée l'étoile du berger. Atmosphère toxique de CO2, effet de serre extrême, rotation rétrograde."
+        },
+        {
+            id: 'terre', name: 'Terre', type: 'Tellurique',
+            diameter: 12742,
+            a: 1.00000261, e: 0.01671123, inc: -0.00001531,
+            L: 100.46457166, longPeri: 102.93768193, longNode: 0,
+            tilt: 23.44, rotationDays: 0.99727,
+            texture: 'textures/2k_earth_daymap.jpg',
+            nightTexture: 'textures/2k_earth_nightmap.jpg',
+            cloudsTexture: 'textures/earth_clouds.png',
+            specularTexture: 'textures/earth_specular.jpg',
+            normalTexture: 'textures/earth_normal.jpg',
+            temp: '-89 à 58 °C', moons: '1',
+            desc: "Notre planète natale. 71 % d'eau, seule planète connue à abriter la vie. Lumières des villes visibles la nuit."
+        },
+        {
+            id: 'mars', name: 'Mars', type: 'Tellurique',
+            diameter: 6779,
+            a: 1.52371034, e: 0.09339410, inc: 1.84969142,
+            L: -4.55343205, longPeri: -23.94362959, longNode: 49.71320984,
+            tilt: 25.19, rotationDays: 1.02596,
+            texture: 'textures/2k_mars.jpg',
+            temp: '-143 à 35 °C', moons: '2',
+            desc: "La planète rouge. Plus haut volcan du système solaire (Olympus Mons), vallée Marineris."
+        },
+        {
+            id: 'jupiter', name: 'Jupiter', type: 'Géante gazeuse',
+            diameter: 139820,
+            a: 5.20288700, e: 0.04838624, inc: 1.30439695,
+            L: 34.39704081, longPeri: 14.72847983, longNode: 100.47390909,
+            tilt: 3.13, rotationDays: 0.41354,
+            texture: 'textures/2k_jupiter.jpg',
+            temp: '-110 °C (nuages)', moons: '79+',
+            desc: "La plus grande planète. Grande Tache Rouge, ceintures de nuages, champ magnétique puissant."
+        },
+        {
+            id: 'saturne', name: 'Saturne', type: 'Géante gazeuse',
+            diameter: 116460,
+            a: 9.53667594, e: 0.05386179, inc: 2.48599187,
+            L: 49.95424423, longPeri: 92.59887831, longNode: 113.66242448,
+            tilt: 26.73, rotationDays: 0.44401,
+            texture: 'textures/2k_saturn.jpg',
+            temp: '-140 °C', moons: '80+',
+            desc: "Célèbre pour ses anneaux spectaculaires de glace et de roche, étendus sur 280 000 km."
+        },
+        {
+            id: 'uranus', name: 'Uranus', type: 'Géante de glace',
+            diameter: 50724,
+            a: 19.18916464, e: 0.04725744, inc: 0.77263783,
+            L: 313.23810451, longPeri: 170.95427630, longNode: 74.01692503,
+            tilt: 97.77, rotationDays: -0.71833,
+            texture: 'textures/2k_uranus.jpg',
+            temp: '-195 °C', moons: '27',
+            desc: "Géante de glace qui roule sur son côté (inclinaison de 98°). Atmosphère d'hydrogène et d'hélium."
+        },
+        {
+            id: 'neptune', name: 'Neptune', type: 'Géante de glace',
+            diameter: 49244,
+            a: 30.06992276, e: 0.00859048, inc: 1.77004347,
+            L: -55.12002969, longPeri: 44.96476227, longNode: 131.78422574,
+            tilt: 28.32, rotationDays: 0.67125,
+            texture: 'textures/2k_neptune.jpg',
+            temp: '-200 °C', moons: '14',
+            desc: "La planète la plus lointaine. Vents les plus rapides du système solaire (jusqu'à 2 100 km/h)."
+        }
+    ];
+
+    const moonData = {
+        id: 'lune', name: 'Lune', type: 'Satellite naturel',
+        diameter: 3474,
+        tilt: 6.7, rotationDays: 27.321661,
+        temp: '-233 à 123 °C', moons: '—',
+        periodOverride: '27,3 jours',
+        rotationOverride: '27,3 jours',
+        distanceOverride: '384 400 km de la Terre',
+        desc: "Satellite naturel de la Terre. Sa gravité provoque les marées et stabilise l'inclinaison terrestre."
+    };
+
+    // ============================================================================
+    // MÉCANIQUE ORBITALE : résolution de Kepler, positions héliocentriques
+    // ============================================================================
+    const deg2rad = d => d * Math.PI / 180;
+
+    function orbitalPeriodDays(aAU) {
+        return YEAR_DAYS * Math.pow(aAU, 1.5); // 3e loi de Kepler
+    }
+
+    function solveKepler(M, e) {
+        M = ((M % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        let E = M + e * Math.sin(M);
+        for (let k = 0; k < 10; k++) {
+            const dE = (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+            E -= dE;
+            if (Math.abs(dE) < 1e-10) break;
+        }
+        return E;
+    }
+
+    // Position héliocentrique en coordonnées écliptiques (UA) à une date donnée
+    function eclipticPosition(p, timeDays) {
+        const period = orbitalPeriodDays(p.a);
+        const M = deg2rad(p.L - p.longPeri) + 2 * Math.PI * timeDays / period;
+        const E = solveKepler(M, p.e);
+        const nu = 2 * Math.atan2(
+            Math.sqrt(1 + p.e) * Math.sin(E / 2),
+            Math.sqrt(1 - p.e) * Math.cos(E / 2)
+        );
+        const r = p.a * (1 - p.e * Math.cos(E));
+        const u = deg2rad(p.longPeri - p.longNode) + nu;
+        const N = deg2rad(p.longNode);
+        const inc = deg2rad(p.inc);
+        const x = r * (Math.cos(N) * Math.cos(u) - Math.sin(N) * Math.sin(u) * Math.cos(inc));
+        const y = r * (Math.sin(N) * Math.cos(u) + Math.cos(N) * Math.sin(u) * Math.cos(inc));
+        const z = r * (Math.sin(u) * Math.sin(inc));
+        return { x: x, y: y, z: z, r: r };
+    }
+
+    // Traçé complet de l'orbite elliptique (échantillonnage de l'anomalie excentrique)
+    function orbitPoints(p, segments) {
+        const pts = [];
+        const omega = deg2rad(p.longPeri - p.longNode);
+        const N = deg2rad(p.longNode);
+        const inc = deg2rad(p.inc);
+        for (let k = 0; k <= segments; k++) {
+            const E = k / segments * 2 * Math.PI;
+            const nu = 2 * Math.atan2(
+                Math.sqrt(1 + p.e) * Math.sin(E / 2),
+                Math.sqrt(1 - p.e) * Math.cos(E / 2)
+            );
+            const r = p.a * (1 - p.e * Math.cos(E));
+            const u = omega + nu;
+            const x = r * (Math.cos(N) * Math.cos(u) - Math.sin(N) * Math.sin(u) * Math.cos(inc));
+            const y = r * (Math.sin(N) * Math.cos(u) + Math.cos(N) * Math.sin(u) * Math.cos(inc));
+            const z = r * (Math.sin(u) * Math.sin(inc));
+            pts.push(eclipticToScene(x, y, z, r));
+        }
+        return pts;
+    }
+
+    // Conversion écliptique -> scène three.js (Y = nord écliptique) + échelle d'affichage
+    function eclipticToScene(x, y, z, rAU) {
+        const d = displayDistance(rAU);
+        const k = rAU > 1e-12 ? d / rAU : 0;
+        return new THREE.Vector3(x * k, z * k, -y * k);
+    }
+
+    let distanceMode = 'compressed';
+
+    function displayDistance(rAU) {
+        // Mode compressé : racine carrée pour garder Neptune visible à l'écran
+        // Mode réel : distances strictement proportionnelles (1 UA = 15 unités)
+        return distanceMode === 'real' ? rAU * 15 : 16 * Math.sqrt(rAU);
+    }
+
+    function displayRadius(diameterKm) {
+        // Tailles relatives compressées (racine carrée) pour la lisibilité
+        return 0.9 * Math.sqrt(diameterKm / EARTH_DIAMETER);
+    }
+
+    function periodText(p) {
+        const d = orbitalPeriodDays(p.a);
+        if (d > 400) {
+            return (d / YEAR_DAYS).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ans';
+        }
+        return d.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' jours';
+    }
+
+    function rotationText(rd) {
+        const retro = rd < 0 ? ' (rétrograde)' : '';
+        const a = Math.abs(rd);
+        if (a < 1) {
+            return (a * 24).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' h' + retro;
+        }
+        return a.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' j' + retro;
+    }
+
+    // ============================================================================
+    // THREE.JS SETUP
+    // ============================================================================
+    let scene, camera, renderer, controls, sun, stars;
+    let moonPivot, moonMesh;
+    let animationId;
+    const planetObjects = {};
+    const labelElements = {};
+    const orbitLinesGroup = new THREE.Group();
+
+    const manager = new THREE.LoadingManager();
+
+    function loadTexture(path, srgb) {
+        const tex = new THREE.TextureLoader(manager).load(path);
+        if (srgb !== false) tex.encoding = THREE.sRGBEncoding;
+        tex.anisotropy = 4;
+        return tex;
+    }
+
+    function initThree() {
+        const container = document.getElementById('canvas-container');
+
+        scene = new THREE.Scene();
+        scene.add(orbitLinesGroup);
+
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 10000);
+        camera.position.set(0, 30, 60);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.15;
+        container.appendChild(renderer.domElement);
+
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.minDistance = 8;
+        controls.maxDistance = 300;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.4;
+
+        buildSun();
+        buildLights();
+        createStars();
+        createMilkyWay();
+        createPlanets();
+        createMoon();
+
+        window.addEventListener('resize', onWindowResize);
+
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        window.addEventListener('click', (event) => {
+            if (event.target !== renderer.domElement) return;
+            if (currentTab !== 'solar') return;
+
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const meshes = Object.values(planetObjects).map(o => o.mesh);
+            const intersects = raycaster.intersectObjects(meshes);
+
+            if (intersects.length > 0) {
+                showPlanetInfo(intersects[0].object.userData.id);
+            }
+        });
+    }
+
+    function buildSun() {
+        const sunGeo = new THREE.SphereGeometry(4, 64, 64);
+        const sunMat = new THREE.MeshBasicMaterial({ map: loadTexture('textures/2k_sun.jpg') });
+        sun = new THREE.Mesh(sunGeo, sunMat);
+
+        const glowTex = makeGlowTexture();
+        const glowInner = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: glowTex, color: 0xffe0b0, blending: THREE.AdditiveBlending,
+            transparent: true, depthWrite: false
+        }));
+        glowInner.scale.set(16, 16, 1);
+        const glowOuter = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: glowTex, color: 0xff9a40, blending: THREE.AdditiveBlending,
+            transparent: true, opacity: 0.45, depthWrite: false
+        }));
+        glowOuter.scale.set(42, 42, 1);
+        sun.add(glowInner);
+        sun.add(glowOuter);
+        scene.add(sun);
+    }
+
+    function makeGlowTexture() {
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        const ctx = c.getContext('2d');
+        const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+        g.addColorStop(0, 'rgba(255,244,214,1)');
+        g.addColorStop(0.25, 'rgba(255,206,130,0.55)');
+        g.addColorStop(0.6, 'rgba(255,160,60,0.15)');
+        g.addColorStop(1, 'rgba(255,140,40,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 128, 128);
+        return new THREE.CanvasTexture(c);
+    }
+
+    function buildLights() {
+        // decay 0 : illumination uniforme, les planètes externes restent éclairées
+        const sunLight = new THREE.PointLight(0xfff4e0, 1.8, 0, 0);
+        scene.add(sunLight);
+        scene.add(new THREE.AmbientLight(0x334455, 0.12));
+    }
+
+    function createStars() {
+        const count = 5000;
+        const positions = new Float32Array(count * 3);
+        const colors = new Float32Array(count * 3);
+        const palette = [
+            [1, 1, 1], [0.75, 0.85, 1], [1, 0.92, 0.75], [1, 0.82, 0.65]
+        ];
+        for (let i = 0; i < count; i++) {
+            const u = Math.random() * 2 - 1;
+            const theta = Math.random() * Math.PI * 2;
+            const r = 1200 + Math.random() * 400;
+            const s = Math.sqrt(1 - u * u);
+            positions[i * 3] = r * s * Math.cos(theta);
+            positions[i * 3 + 1] = r * u;
+            positions[i * 3 + 2] = r * s * Math.sin(theta);
+            const c = palette[Math.floor(Math.random() * palette.length)];
+            colors[i * 3] = c[0];
+            colors[i * 3 + 1] = c[1];
+            colors[i * 3 + 2] = c[2];
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        const mat = new THREE.PointsMaterial({
+            size: 1.6, sizeAttenuation: false, vertexColors: true,
+            transparent: true, opacity: 0.9, depthWrite: false
+        });
+        stars = new THREE.Points(geo, mat);
+        scene.add(stars);
+    }
+
+    function createMilkyWay() {
+        const geo = new THREE.SphereGeometry(1700, 64, 64);
+        const mat = new THREE.MeshBasicMaterial({
+            map: loadTexture('textures/2k_stars_milky_way.jpg'),
+            side: THREE.BackSide,
+            depthWrite: false
+        });
+        mat.color.setScalar(0.5);
+        scene.add(new THREE.Mesh(geo, mat));
+    }
+
+    // ============================================================================
+    // PLANÈTES : textures réelles, inclinaison axiale, Terre complète
+    // ============================================================================
+    function createEarthMaterial(p) {
+        const mat = new THREE.MeshPhongMaterial({
+            map: loadTexture(p.texture),
+            normalMap: loadTexture(p.normalTexture, false),
+            specularMap: loadTexture(p.specularTexture, false),
+            specular: new THREE.Color(0x555555),
+            shininess: 22,
+            emissive: new THREE.Color(0xffffff),
+            emissiveMap: loadTexture(p.nightTexture),
+            emissiveIntensity: 0.85
+        });
+        mat.normalScale = new THREE.Vector2(0.6, 0.6);
+        // Les lumières de ville ne sont visibles que sur la face nocturne
+        // (le Soleil est à l'origine de la scène)
+        mat.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader
+                .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPosition;\nvarying vec3 vWorldNormal;')
+                .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWorldNormal = normalize(mat3(modelMatrix) * objectNormal);');
+            shader.fragmentShader = shader.fragmentShader
+                .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPosition;\nvarying vec3 vWorldNormal;')
+                .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ vec3 sunDir = normalize(-vWorldPosition); float ndl = dot(normalize(vWorldNormal), sunDir); totalEmissiveRadiance *= smoothstep(0.25, -0.15, ndl); }');
+        };
+        return mat;
+    }
+
+    function atmosphereMaterial() {
+        return new THREE.ShaderMaterial({
+            vertexShader: [
+                'varying vec3 vNormal;',
+                'void main() {',
+                '    vNormal = normalize(normalMatrix * normal);',
+                '    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+                '}'
+            ].join('\n'),
+            fragmentShader: [
+                'varying vec3 vNormal;',
+                'void main() {',
+                '    float intensity = pow(0.72 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.0);',
+                '    gl_FragColor = vec4(0.25, 0.55, 1.0, 1.0) * intensity;',
+                '}'
+            ].join('\n'),
+            side: THREE.BackSide,
+            blending: THREE.AdditiveBlending,
+            transparent: true,
+            depthWrite: false
+        });
+    }
+
+    function createSaturnRings(planetRadius) {
+        const inner = planetRadius * 1.24;
+        const outer = planetRadius * 2.32;
+        const geo = new THREE.RingGeometry(inner, outer, 128, 4);
+        // UV radiaux : la texture d'anneaux se déploie de l'intérieur vers l'extérieur
+        const pos = geo.attributes.position;
+        const uv = geo.attributes.uv;
+        const v = new THREE.Vector3();
+        for (let k = 0; k < pos.count; k++) {
+            v.fromBufferAttribute(pos, k);
+            const t = (v.length() - inner) / (outer - inner);
+            uv.setXY(k, t, 0.5);
+        }
+        const ringTex = loadTexture('textures/2k_saturn_ring_alpha.png', false);
+        const mat = new THREE.MeshStandardMaterial({
+            color: 0xd9c7a0,
+            map: ringTex,
+            alphaMap: ringTex,
+            transparent: true,
+            side: THREE.DoubleSide,
+            roughness: 1,
+            metalness: 0,
+            depthWrite: false
+        });
+        const rings = new THREE.Mesh(geo, mat);
+        rings.rotation.x = -Math.PI / 2;
+        return rings;
+    }
+
+    function createPlanets() {
+        planetsData.forEach(p => {
+            const group = new THREE.Group();      // position orbitale
+            const tiltGroup = new THREE.Group();  // inclinaison axiale
+            tiltGroup.rotation.z = deg2rad(p.tilt);
+            group.add(tiltGroup);
+
+            const material = p.id === 'terre'
+                ? createEarthMaterial(p)
+                : new THREE.MeshStandardMaterial({ map: loadTexture(p.texture), roughness: 0.95, metalness: 0 });
+
+            const radius = displayRadius(p.diameter);
+            const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 64, 64), material);
+            mesh.userData = { id: p.id, name: p.name };
+            tiltGroup.add(mesh);
+
+            if (p.id === 'terre') {
+                const clouds = new THREE.Mesh(
+                    new THREE.SphereGeometry(radius * 1.012, 64, 64),
+                    new THREE.MeshLambertMaterial({
+                        color: 0xffffff,
+                        alphaMap: loadTexture(p.cloudsTexture, false),
+                        transparent: true,
+                        depthWrite: false
+                    })
+                );
+                clouds.userData.isClouds = true;
+                tiltGroup.add(clouds);
+
+                const atm = new THREE.Mesh(
+                    new THREE.SphereGeometry(radius * 1.18, 64, 64),
+                    atmosphereMaterial()
+                );
+                tiltGroup.add(atm);
+            }
+
+            if (p.id === 'saturne') {
+                tiltGroup.add(createSaturnRings(radius));
+            }
+
+            scene.add(group);
+
+            const line = new THREE.LineLoop(
+                new THREE.BufferGeometry().setFromPoints(orbitPoints(p, 256)),
+                new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.14 })
+            );
+            orbitLinesGroup.add(line);
+
+            planetObjects[p.id] = { data: p, group: group, tiltGroup: tiltGroup, mesh: mesh, line: line, currentAU: p.a };
+            createLabel(p);
+        });
+    }
+
+    function createMoon() {
+        moonPivot = new THREE.Group();
+        planetObjects['terre'].group.add(moonPivot);
+
+        const moonMat = new THREE.MeshStandardMaterial({ map: loadTexture('textures/2k_moon.jpg'), roughness: 1 });
+        moonMesh = new THREE.Mesh(new THREE.SphereGeometry(0.27, 48, 48), moonMat);
+        moonMesh.position.x = 2.2;
+        moonMesh.userData = { id: 'lune', name: 'Lune' };
+        moonPivot.add(moonMesh);
+
+        planetObjects['lune'] = { data: moonData, mesh: moonMesh };
+        createLabel(moonData);
+    }
+
+    function rebuildOrbits() {
+        planetsData.forEach(p => {
+            const obj = planetObjects[p.id];
+            obj.line.geometry.dispose();
+            obj.line.geometry = new THREE.BufferGeometry().setFromPoints(orbitPoints(p, 256));
+        });
+    }
+
+    function onWindowResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // ============================================================================
+    // LABELS HTML PROJECTÉS
+    // ============================================================================
+    let labelsVisible = true;
+    let currentTab = 'solar';
+    const projVector = new THREE.Vector3();
+
+    function createLabel(p) {
+        const el = document.createElement('div');
+        el.className = 'planet-label';
+        el.textContent = p.name;
+        el.addEventListener('click', () => showPlanetInfo(p.id));
+        document.getElementById('labels-layer').appendChild(el);
+        labelElements[p.id] = el;
+    }
+
+    function updateLabels() {
+        const show = labelsVisible && currentTab === 'solar';
+        Object.keys(planetObjects).forEach(id => {
+            const el = labelElements[id];
+            if (!el) return;
+            if (!show) {
+                el.style.display = 'none';
+                return;
+            }
+            projVector.setFromMatrixPosition(planetObjects[id].mesh.matrixWorld).project(camera);
+            if (projVector.z > 1) {
+                el.style.display = 'none';
+                return;
+            }
+            el.style.display = 'block';
+            el.style.left = ((projVector.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+            el.style.top = ((-projVector.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+        });
+    }
+
+    // ============================================================================
+    // TEMPS SIMULÉ : positions planétaires recalculées à chaque frame
+    // ============================================================================
+    let simTimeDays = (Date.now() - J2000_MS) / MS_PER_DAY;
+    let speedDaysPerSecond = 10;
+    let playing = true;
+    let lastFrameTime = performance.now();
+    let lastDateTxt = '';
+
+    function sliderToSpeed(v) {
+        return Math.pow(10, v / 25); // 1 à 10 000 jours par seconde
+    }
+
+    function formatSpeed(s) {
+        return s >= 100
+            ? s.toLocaleString('fr-FR', { maximumFractionDigits: 0 })
+            : s.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+    }
+
+    function updateSimDate() {
+        const d = new Date(J2000_MS + simTimeDays * MS_PER_DAY);
+        const txt = d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
+        if (txt !== lastDateTxt) {
+            document.getElementById('date-time').textContent = txt;
+            lastDateTxt = txt;
+        }
+    }
+
+    function animate() {
+        animationId = requestAnimationFrame(animate);
+
+        const now = performance.now();
+        const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+        lastFrameTime = now;
+
+        if (playing) simTimeDays += speedDaysPerSecond * dt;
+
+        sun.rotation.y += 0.0005;
+
+        planetsData.forEach(p => {
+            const obj = planetObjects[p.id];
+            const pos = eclipticPosition(p, simTimeDays);
+            obj.group.position.copy(eclipticToScene(pos.x, pos.y, pos.z, pos.r));
+            obj.currentAU = pos.r;
+            // Rotation sidérale réelle autour de l'axe incliné
+            obj.mesh.rotation.y = 2 * Math.PI * simTimeDays / p.rotationDays;
+            if (p.id === 'terre') {
+                obj.tiltGroup.children.forEach(c => {
+                    if (c.userData.isClouds) c.rotation.y = 2 * Math.PI * simTimeDays / 0.995;
+                });
+            }
+        });
+
+        // Lune : orbite de 27,32 jours autour de la Terre
+        moonPivot.rotation.y = 2 * Math.PI * simTimeDays / 27.321661;
+
+        controls.update();
+        renderer.render(scene, camera);
+
+        updateLabels();
+        updateSimDate();
+        updateInfoDistance();
+    }
+
+    // ============================================================================
+    // UI INTERACTIONS
+    // ============================================================================
+    let currentInfoId = null;
+
+    function showPlanetInfo(id) {
+        const p = id === 'lune' ? moonData : planetsData.find(pl => pl.id === id);
+        if (!p) return;
+        currentInfoId = id;
+
+        document.getElementById('planet-name').textContent = p.name;
+        document.getElementById('planet-type').textContent = p.type;
+        document.getElementById('planet-size').textContent = p.diameter.toLocaleString('fr-FR') + ' km';
+        document.getElementById('planet-distance').textContent = p.distanceOverride || '...';
+        document.getElementById('planet-orbit').textContent = p.periodOverride || periodText(p);
+        document.getElementById('planet-rotation').textContent = p.rotationOverride || rotationText(p.rotationDays);
+        document.getElementById('planet-tilt').textContent = p.tilt.toLocaleString('fr-FR') + '°';
+        document.getElementById('planet-temp').textContent = p.temp;
+        document.getElementById('planet-moons').textContent = p.moons;
+        document.getElementById('planet-desc').textContent = p.desc;
+
+        document.getElementById('planet-panel').classList.remove('translate-x-full');
+    }
+
+    function closePlanetPanel() {
+        currentInfoId = null;
+        document.getElementById('planet-panel').classList.add('translate-x-full');
+    }
+
+    function updateInfoDistance() {
+        if (!currentInfoId || currentInfoId === 'lune') return;
+        const obj = planetObjects[currentInfoId];
+        if (obj && obj.currentAU) {
+            // Distance instantanée recalculée depuis l'orbite elliptique
+            document.getElementById('planet-distance').textContent =
+                (obj.currentAU * AU_MILLION_KM).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' M km';
+        }
+    }
+
+    // Tab switching
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.tab-btn').forEach(b => {
+                b.classList.remove('active', 'text-cyan-400');
+                b.classList.add('text-gray-400');
+            });
+            btn.classList.remove('text-gray-400');
+            btn.classList.add('active', 'text-cyan-400');
+
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+            document.getElementById('tab-' + btn.dataset.tab).classList.remove('hidden');
+            currentTab = btn.dataset.tab;
+        });
+    });
+
+    // Contrôles du temps
+    document.getElementById('btn-play').addEventListener('click', () => {
+        playing = !playing;
+        document.getElementById('btn-play').textContent = playing ? 'Pause' : 'Lecture';
+    });
+
+    document.getElementById('speed-slider').addEventListener('input', (e) => {
+        speedDaysPerSecond = sliderToSpeed(Number(e.target.value));
+        document.getElementById('speed-value').textContent = formatSpeed(speedDaysPerSecond) + ' j/s';
+    });
+
+    document.getElementById('toggle-labels').addEventListener('change', (e) => {
+        labelsVisible = e.target.checked;
+    });
+
+    document.getElementById('toggle-orbits').addEventListener('change', (e) => {
+        orbitLinesGroup.visible = e.target.checked;
+    });
+
+    document.getElementById('toggle-real').addEventListener('change', (e) => {
+        distanceMode = e.target.checked ? 'real' : 'compressed';
+        rebuildOrbits();
+        controls.maxDistance = distanceMode === 'real' ? 1500 : 300;
+        document.getElementById('scale-note').textContent = distanceMode === 'real'
+            ? "Distances à l'échelle • Tailles des planètes exaggerées"
+            : 'Distances compressées (racine carrée) • Tailles exaggerées';
+    });
+
+    // ============================================================================
+    // MISSIONS
+    // ============================================================================
+    let missionInterval;
+    let missionProgress = 0;
+
+    function startMission(type) {
+        const names = {
+            iss: 'Station Spatiale Internationale',
+            satellite: 'Déploiement Satellite',
+            moon: 'Mission Lunaire',
+            mars: 'Mission Mars'
+        };
+        const durations = { iss: 5000, satellite: 8000, moon: 12000, mars: 20000 };
+
+        document.getElementById('mission-title').textContent = names[type];
+        document.getElementById('mission-status').classList.remove('hidden');
+        document.getElementById('mission-progress').style.width = '0%';
+        document.getElementById('mission-log').textContent = 'Décollage...';
+
+        missionProgress = 0;
+        clearInterval(missionInterval);
+
+        const steps = [
+            'Décollage de la Terre...',
+            'Montée en orbite...',
+            'Séparation des étages...',
+            'Mis en trajectoire...',
+            'Approche de la cible...',
+            'Arrêt des moteurs...',
+            'Mission accomplie.'
+        ];
+
+        let stepIndex = 0;
+        const duration = durations[type];
+        const intervalTime = duration / steps.length;
+
+        missionInterval = setInterval(() => {
+            missionProgress += 100 / steps.length;
+            document.getElementById('mission-progress').style.width = missionProgress + '%';
+
+            if (stepIndex < steps.length) {
+                document.getElementById('mission-log').textContent = steps[stepIndex];
+                stepIndex++;
+            }
+
+            if (missionProgress >= 100) {
+                clearInterval(missionInterval);
+                document.getElementById('mission-log').textContent = steps[steps.length - 1];
+                setTimeout(() => {
+                    document.getElementById('mission-status').classList.add('hidden');
+                }, 2000);
+            }
+        }, intervalTime);
+    }
+
+    // ============================================================================
+    // LEARNING TAB
+    // ============================================================================
+    function initLearning() {
+        const tableBody = document.getElementById('learning-table');
+        planetsData.forEach(p => {
+            const row = document.createElement('tr');
+            row.className = 'border-b border-gray-800 hover:bg-gray-800/50 transition';
+            row.innerHTML =
+                '<td class="py-2 text-white font-medium">' + p.name + '</td>' +
+                '<td class="py-2 text-gray-300">' + p.type + '</td>' +
+                '<td class="py-2 text-gray-300">' + p.diameter.toLocaleString('fr-FR') + ' km</td>' +
+                '<td class="py-2 text-gray-300">' + (p.a * AU_MILLION_KM).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' M km</td>' +
+                '<td class="py-2 text-gray-300">' + periodText(p) + '</td>';
+            tableBody.appendChild(row);
+        });
+
+        // Quiz
+        const quizContainer = document.getElementById('quiz-container');
+        let quizScore = 0;
+
+        function formatDist(d) {
+            return d.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' M km';
+        }
+
+        function generateQuiz() {
+            const p = planetsData[Math.floor(Math.random() * planetsData.length)];
+            const question = 'Quelle est la distance moyenne de ' + p.name + ' au Soleil ?';
+            const correct = formatDist(p.a * AU_MILLION_KM);
+
+            const options = [correct];
+            while (options.length < 3) {
+                const txt = formatDist(Math.floor(Math.random() * 400) + 20);
+                if (!options.includes(txt)) options.push(txt);
+            }
+            options.sort(() => Math.random() - 0.5);
+
+            quizContainer.innerHTML =
+                '<div class="p-4 bg-gray-800/50 rounded">' +
+                '<p class="text-gray-300 mb-4">' + question + '</p>' +
+                '<div class="space-y-2">' +
+                options.map(opt =>
+                    '<button onclick="checkQuiz(\'' + opt + '\', \'' + correct + '\')" class="w-full text-left p-2 border border-gray-600 rounded hover:border-cyan-500 hover:bg-gray-800 transition text-sm">' +
+                    opt + '</button>'
+                ).join('') +
+                '</div></div>';
+        }
+
+        window.checkQuiz = function (selected, correct) {
+            const result = document.getElementById('quiz-result');
+            if (selected === correct) {
+                quizScore++;
+                result.className = 'mt-3 p-3 rounded bg-green-900/30 border border-green-500 text-green-400';
+                result.textContent = 'Correct ! Score : ' + quizScore;
+            } else {
+                result.className = 'mt-3 p-3 rounded bg-red-900/30 border border-red-500 text-red-400';
+                result.textContent = 'Incorrect. La réponse était : ' + correct;
+            }
+            result.classList.remove('hidden');
+            setTimeout(generateQuiz, 2000);
+        };
+
+        generateQuiz();
+    }
+
+    // ============================================================================
+    // GAME TAB (Simple 2D Canvas)
+    // ============================================================================
+    let gameCanvas, gameCtx, gameRunning = false, gameScore = 0, gameDebris = [];
+    let gameEarth, gameAnimationId;
+
+    function initGame() {
+        gameCanvas = document.getElementById('game-canvas');
+        gameCtx = gameCanvas.getContext('2d');
+        resizeGameCanvas();
+        window.addEventListener('resize', resizeGameCanvas);
+
+        // Terre
+        gameEarth = {
+            x: gameCanvas.width / 2,
+            y: gameCanvas.height - 60,
+            radius: 40,
+            color: '#2271B3'
+        };
+
+        document.getElementById('game-start').addEventListener('click', startGame);
+        gameCanvas.addEventListener('click', handleGameClick);
+    }
+
+    function resizeGameCanvas() {
+        gameCanvas.width = gameCanvas.parentElement.clientWidth;
+        gameCanvas.height = gameCanvas.parentElement.clientHeight;
+    }
+
+    function startGame() {
+        gameRunning = true;
+        gameScore = 0;
+        gameDebris = [];
+        document.getElementById('game-score').textContent = '0';
+        document.getElementById('game-overlay').style.display = 'none';
+        gameLoop();
+    }
+
+    function spawnDebris() {
+        if (!gameRunning) return;
+        gameDebris.push({
+            x: Math.random() * gameCanvas.width,
+            y: -30,
+            radius: Math.random() * 10 + 5,
+            speed: Math.random() * 3 + 2,
+            color: '#' + Math.floor(Math.random() * 16777215).toString(16)
+        });
+    }
+
+    function handleGameClick(e) {
+        if (!gameRunning) return;
+        const rect = gameCanvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+
+        for (let i = gameDebris.length - 1; i >= 0; i--) {
+            const d = gameDebris[i];
+            const dist = Math.hypot(d.x - mx, d.y - my);
+            if (dist < d.radius + 10) {
+                gameDebris.splice(i, 1);
+                gameScore += 10;
+                document.getElementById('game-score').textContent = gameScore;
+                break;
+            }
+        }
+    }
+
+    function gameLoop() {
+        if (!gameRunning) return;
+
+        gameCtx.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+
+        // Terre
+        gameCtx.beginPath();
+        gameCtx.arc(gameEarth.x, gameEarth.y, gameEarth.radius, 0, Math.PI * 2);
+        gameCtx.fillStyle = gameEarth.color;
+        gameCtx.fill();
+        gameCtx.strokeStyle = '#38bdf8';
+        gameCtx.lineWidth = 3;
+        gameCtx.stroke();
+        gameCtx.closePath();
+
+        // Génération débris
+        if (Math.random() < 0.03) spawnDebris();
+
+        // Mise à jour débris
+        for (let i = gameDebris.length - 1; i >= 0; i--) {
+            const d = gameDebris[i];
+            d.y += d.speed;
+
+            gameCtx.beginPath();
+            gameCtx.arc(d.x, d.y, d.radius, 0, Math.PI * 2);
+            gameCtx.fillStyle = d.color;
+            gameCtx.fill();
+            gameCtx.closePath();
+
+            // Collision avec la Terre
+            const dist = Math.hypot(gameEarth.x - d.x, gameEarth.y - d.y);
+            if (dist < gameEarth.radius + d.radius) {
+                gameOver();
+                return;
+            }
+
+            // Hors écran
+            if (d.y > gameCanvas.height + 50) gameDebris.splice(i, 1);
+        }
+
+        gameAnimationId = requestAnimationFrame(gameLoop);
+    }
+
+    function gameOver() {
+        gameRunning = false;
+        cancelAnimationFrame(gameAnimationId);
+        document.getElementById('game-overlay').innerHTML =
+            '<h1 class="text-4xl text-red-500 font-bold mb-2" style="font-family:\'Orbitron\',sans-serif;">GAME OVER</h1>' +
+            '<p class="text-gray-300 mb-6">Score : ' + gameScore + '</p>' +
+            '<button id="game-restart" class="glass-panel px-8 py-3 rounded-lg font-bold text-cyan-400 border border-cyan-500 hover:bg-cyan-500 hover:text-black transition">REJOUER</button>';
+        document.getElementById('game-overlay').style.display = 'flex';
+        document.getElementById('game-restart').addEventListener('click', startGame);
+    }
+
+    // ============================================================================
+    // INITIALIZATION
+    // ============================================================================
+    let loadingDone = false;
+
+    function finishLoading() {
+        if (loadingDone) return;
+        loadingDone = true;
+        document.getElementById('loading').classList.add('hidden');
+    }
+
+    manager.onProgress = (url, loaded, total) => {
+        const pct = total > 0 ? Math.round(loaded / total * 100) : 0;
+        document.getElementById('progress-bar').style.width = pct + '%';
+        document.getElementById('progress-text').textContent = 'Chargement des textures... ' + pct + '%';
+    };
+    manager.onLoad = finishLoading;
+    manager.onError = finishLoading;
+    setTimeout(finishLoading, 15000); // filet de sécurité
+
+    initThree();
+    animate();
+    initLearning();
+    initGame();
+
+    // Pause l'animation quand l'onglet est masqué
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            cancelAnimationFrame(animationId);
+        } else {
+            lastFrameTime = performance.now();
+            animate();
+        }
+    });
+
+    </script>
+</body>
+</html>

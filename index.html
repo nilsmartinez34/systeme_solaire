@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Système solaire</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@50..150,300..900&family=Instrument+Sans:wght@400..700&display=swap">
+    <link rel="stylesheet" href="css/style.css">
+    <script>
+        // Ouverte par double-clic, la page n'a pas le droit de lire les images pour la 3D :
+        // on charge alors la copie des textures intégrée dans un fichier JavaScript.
+        if (location.protocol === 'file:' || /[?&]integre/.test(location.search)) {
+            document.write('<script src="textures/textures-integrees.js"><\/script>');
+        }
+    </script>
+</head>
+<body data-vue="explorer">
+
+    <canvas id="scene" aria-label="Vue 3D du système solaire"></canvas>
+    <div id="etiquettes" aria-hidden="true"></div>
+    <div id="fondu"></div>
+
+    <header class="entete">
+        <nav class="nav" aria-label="Rubriques">
+            <button data-vue="explorer" aria-current="page">Explorer</button>
+            <button data-vue="missions">Missions</button>
+            <button data-vue="apprendre">Apprendre</button>
+            <button data-vue="jeu">Jouer</button>
+            <i class="nav-planete" aria-hidden="true"></i>
+        </nav>
+        <button id="son" class="bouton-rond" aria-label="Couper le son" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="ondes" d="M15 9a4 4 0 0 1 0 6M17.5 6.5a8 8 0 0 1 0 11"/><path class="muet" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg>
+        </button>
+    </header>
+
+    <!-- ===================================================== Explorer -->
+    <main id="vue-explorer" class="vue">
+        <h1 id="titre-ouverture">Système solaire</h1>
+
+        <section id="fiche" class="fiche" aria-live="polite" inert>
+            <h2 id="fiche-nom"></h2>
+            <p id="fiche-type" class="fiche-type"></p>
+            <p id="fiche-desc" class="fiche-desc"></p>
+            <dl id="fiche-donnees" class="fiche-donnees"></dl>
+            <button id="fiche-fermer" class="bouton">Revenir à la vue d'ensemble</button>
+        </section>
+
+        <div class="bas-explorer">
+            <div id="dock" class="dock" role="group" aria-label="Choisir un astre"></div>
+            <div class="temps">
+                <button id="temps-lecture" class="bouton-rond" aria-label="Mettre le temps en pause">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="ico-pause" d="M8 6v12M16 6v12"/><path class="ico-lecture" d="M8 5.5v13l10.5-6.5z"/></svg>
+                </button>
+                <span id="temps-date" class="temps-date"></span>
+                <label class="temps-reglage">
+                    <span class="sr">Vitesse du temps</span>
+                    <input id="temps-vitesse" type="range" min="0" max="100" step="0.5">
+                    <span id="temps-valeur"></span>
+                </label>
+                <button id="temps-aujourdhui" class="lien">Aujourd'hui</button>
+                <details class="options">
+                    <summary class="lien">Affichage</summary>
+                    <div class="options-menu">
+                        <label><input id="opt-noms" type="checkbox" checked> Noms des astres</label>
+                        <label><input id="opt-orbites" type="checkbox" checked> Orbites</label>
+                        <label><input id="opt-echelle" type="checkbox"> Distances à l'échelle</label>
+                        <p>Les tailles des planètes sont agrandies. Sans l'option « à l'échelle », les distances sont resserrées pour garder Neptune à l'écran.</p>
+                        <p class="credits">Textures Solar System Scope (CC BY 4.0) et NASA / three.js. Orbites calculées avec les éléments képlériens du JPL (J2000).</p>
+                    </div>
+                </details>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===================================================== Missions -->
+    <main id="vue-missions" class="vue" hidden>
+        <section id="missions-choix" class="missions-choix">
+            <div id="affiches" class="affiches"></div>
+        </section>
+        <section id="missions-film" class="film" hidden>
+            <svg id="film-figure" class="iso iso-svg film-figure" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Maquette de la mission"></svg>
+            <div class="film-haut">
+                <button id="film-quitter" class="bouton">Toutes les missions</button>
+            </div>
+            <div class="film-colonne">
+            <div class="film-texte" aria-live="polite">
+                <h2 id="film-titre"></h2>
+                <p id="film-legende"></p>
+            </div>
+            <dl id="film-mesures" class="film-mesures"></dl>
+            </div>
+            <div id="film-fin" class="film-fin" hidden>
+                <h2 id="film-fin-titre"></h2>
+                <p id="film-fin-texte"></p>
+                <div>
+                    <button id="film-suivante" class="bouton plein"></button>
+                    <button id="film-revoir" class="bouton">Revoir</button>
+                </div>
+            </div>
+            <div class="film-bas">
+                <button id="film-lecture" class="bouton-rond" aria-label="Mettre en pause">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="ico-pause" d="M8 6v12M16 6v12"/><path class="ico-lecture" d="M8 5.5v13l10.5-6.5z"/></svg>
+                </button>
+                <div id="film-frise" class="frise" role="slider" tabindex="0" aria-label="Déroulé de la mission" aria-valuemin="0" aria-valuemax="100"></div>
+                <button id="film-vitesse" class="bouton-rond texte" aria-label="Vitesse de lecture">×1</button>
+            </div>
+        </section>
+    </main>
+
+    <!-- ===================================================== Apprendre -->
+    <main id="vue-apprendre" class="vue" hidden>
+        <div class="page">
+            <section>
+                <h2 class="titre">Tailles réelles, côte à côte</h2>
+                <p class="chapo">Le bord lumineux à gauche est celui du Soleil, à la même échelle que les planètes.</p>
+                <div id="echelle" class="echelle" tabindex="0" aria-label="Comparaison des tailles des planètes"></div>
+            </section>
+            <section id="quiz" class="quiz"></section>
+            <section>
+                <h2 class="titre">Les huit planètes en chiffres</h2>
+                <div class="tableau">
+                    <table>
+                        <thead><tr><th>Planète</th><th>Type</th><th>Diamètre</th><th>Distance moyenne au Soleil</th><th>Année</th><th>Jour sidéral</th></tr></thead>
+                        <tbody id="table-planetes"></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- ===================================================== Jeu -->
+    <main id="vue-jeu" class="vue" hidden>
+        <div id="jeu-hud" class="jeu-hud" hidden>
+            <div class="jeu-score"><strong id="jeu-points">0</strong><span id="jeu-multi"></span></div>
+            <div class="jeu-vague"><span id="jeu-vague">Vague 1</span><span id="jeu-bonus" class="jeu-bonus"></span></div>
+            <div class="jeu-terre"><span>Terre</span><strong id="jeu-terre">100 %</strong></div>
+        </div>
+        <div id="jeu-boss" class="jeu-boss" hidden><span>Colosse</span><i><b></b></i></div>
+        <div id="jeu-annonce" class="jeu-annonce" aria-live="polite"></div>
+        <button id="jeu-onde" class="jeu-onde" hidden aria-label="Déclencher l'onde de choc"><span>Onde</span></button>
+        <button id="jeu-pause" class="bouton jeu-pause" hidden>Pause</button>
+        <section id="jeu-ecran" class="jeu-ecran"></section>
+    </main>
+
+    <div id="chargement" class="chargement">
+        <div class="chargement-orbite"><i></i></div>
+        <p id="chargement-texte">Chargement des planètes</p>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script>
+        if (!window.THREE || !THREE.OrbitControls) {
+            document.getElementById('chargement').classList.add('erreur');
+            document.getElementById('chargement-texte').textContent = "La bibliothèque 3D n'a pas pu être téléchargée. Vérifiez la connexion Internet puis rechargez la page.";
+        }
+    </script>
+    <script src="js/donnees.js"></script>
+    <script src="js/rendu.js"></script>
+    <script src="js/son.js"></script>
+    <script src="js/explorer.js"></script>
+    <script src="js/anatomy/kit.js"></script>
+    <script src="js/anatomy/atelier.js"></script>
+    <script src="js/anatomy/fusees.js"></script>
+    <script src="js/anatomy/ordre.js"></script>
+    <script src="js/anatomy/machines.js"></script>
+    <script src="js/missions.js"></script>
+    <script src="js/apprendre.js"></script>
+    <script src="js/jeu-moteur.js"></script>
+    <script src="js/jeu.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
